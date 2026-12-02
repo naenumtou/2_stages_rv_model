@@ -1,0 +1,389 @@
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import matplotlib.dates as mdates
+
+from matplotlib.colors import LinearSegmentedColormap, to_rgb
+
+# Chart tokens (light surface)
+SURFACE = "#ffffff"
+TEXT = "#191919"
+TEXT_MUTED = "#666666"
+GRID = "#e7e7e7"
+AXIS = "#c2c2c2"
+
+# Categorical slots in fixed order: blue, orange, aqua
+CATEGORICAL = ["#257de0", "#f47230", "#00b894"]
+
+# Single-series colour
+SINGLE = "#257de0"
+
+# Ordinal ramp for the five age bands (light --> dark = young --> old)
+AGE_BAND_ORDER = ["0-12m", "13-24m", "25-36m", "37-48m", "48m+"]
+AGE_BAND_RAMP = ["#84b9f3", "#519ced", "#257de0", "#1b64be", "#0f4a96"]
+
+# Sequential ramp for the heatmap (single hue, light --> dark = low --> high)
+SEQUENTIAL = LinearSegmentedColormap.from_list(
+    "rv_blue",
+    ["#cce3fd", "#519ced", "#1b64be", "#0e3d7e"]
+)
+
+# Pick the readable text colour for a cell
+def _text_on(
+    background: tuple
+) -> str:
+
+    """
+    Choose the text colour with the higher contrast on a background colour.
+
+    Description:
+        Compares the WCAG contrast ratio of the dark and light text tokens
+        against the background and returns the better one, so heatmap values
+        stay readable on both light and dark cells.
+
+    Args:
+        background (tuple) : RGB(A) colour of the cell, floats in [0, 1].
+
+    Returns:
+        str: Hex colour, either TEXT or SURFACE.
+    """
+
+    def luminance(rgb: tuple) -> float:
+        linear = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb[:3]]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+    lum_bg = luminance(background)
+    contrast_dark = (lum_bg + 0.05) / (luminance(to_rgb(TEXT)) + 0.05)
+    contrast_light = (luminance(to_rgb(SURFACE)) + 0.05) / (lum_bg + 0.05)
+
+    return TEXT if contrast_dark >= contrast_light else SURFACE
+
+# Style one axis with recessive chrome
+def _style_axis(
+    ax: plt.Axes,
+    title: str,
+    xlabel: str,
+    ylabel: str,
+    grid_axis: str = "y"
+) -> None:
+
+    """
+    Apply the shared chart style to one axis.
+
+    Description:
+        Hairline solid grid on the value axis only, no top/right spines,
+        muted axis ink, and a left-aligned title. Keeps every panel in the
+        EDA figure visually consistent.
+
+    Args:
+        ax (plt.Axes)   : Axis to style.
+        title (str)     : Panel title.
+        xlabel (str)    : X-axis label.
+        ylabel (str)    : Y-axis label.
+        grid_axis (str) : Axis that carries the grid, "x" or "y".
+
+    Returns:
+        None
+    """
+
+    ax.set_facecolor(SURFACE)
+    ax.set_title(title, loc = "left", fontsize = 11, color = TEXT, fontweight = "bold")
+    ax.set_xlabel(xlabel, fontsize = 9, color = TEXT_MUTED)
+    ax.set_ylabel(ylabel, fontsize = 9, color = TEXT_MUTED)
+    ax.tick_params(axis = "both", labelsize = 8, colors = TEXT_MUTED, length = 3)
+    ax.grid(axis = grid_axis, color = GRID, linewidth = 0.8, linestyle = "-")
+    ax.set_axisbelow(True)
+
+    for side in ["top", "right"]:
+        ax.spines[side].set_visible(False)
+    for side in ["left", "bottom"]:
+        ax.spines[side].set_color(AXIS)
+
+# Panel 1: RVR distribution
+def _plot_rvr_distribution(
+    ax: plt.Axes,
+    df: pd.DataFrame
+) -> None:
+
+    """
+    Draw the RVR histogram with its median marked.
+
+    Description:
+        Shows the shape of the Stage 1 / Stage 2 target. A single series, so
+        one colour and no legend; the median is labelled directly.
+
+    Args:
+        ax (plt.Axes)     : Target axis.
+        df (pd.DataFrame) : Cleaned data with column "rvr".
+
+    Returns:
+        None
+    """
+
+    ax.hist(df["rvr"], bins = 40, color = SINGLE, edgecolor = SURFACE, linewidth = 0.8)
+    median = df["rvr"].median()
+    ax.axvline(median, color = TEXT, linewidth = 1.2)
+    ax.annotate(
+        f"Median {median:.2f}",
+        xy = (median, ax.get_ylim()[1]),
+        xytext = (-5, -12),
+        ha = "right",
+        textcoords = "offset points",
+        fontsize = 8,
+        color = TEXT
+    )
+    _style_axis(ax, "RVR distribution", "RVR (sold price / car price)", "Contracts")
+
+# Panel 2: Median RVR curve by fuel
+def _plot_rvr_by_age_fuel(
+    ax: plt.Axes,
+    df: pd.DataFrame,
+    bin_months: int = 6,
+    min_count: int = 30
+) -> None:
+
+    """
+    Draw median RVR against age, one line per fuel type.
+
+    Description:
+        Ages are grouped in bins of bin_months and the median RVR is taken per
+        bin. Bins with fewer than min_count contracts are dropped so thin cells
+        do not draw noisy points. Fuel types are coloured in fixed slot order
+        by descending volume and identified by a legend.
+
+    Args:
+        ax (plt.Axes)      : Target axis.
+        df (pd.DataFrame)  : Cleaned data with "rvr", "age_months", "fuel".
+        bin_months (int)   : Width of each age bin in months.
+        min_count (int)    : Minimum contracts for a bin to be plotted.
+
+    Returns:
+        None
+    """
+
+    data = df.assign(age_bin = (df["age_months"] // bin_months) * bin_months + bin_months / 2)
+    fuels = data["fuel"].value_counts().index[:len(CATEGORICAL)]
+
+    for fuel, color in zip(fuels, CATEGORICAL):
+        stats = (
+            data[data["fuel"] == fuel]
+            .groupby("age_bin")["rvr"]
+            .agg(["median", "size"])
+            .query("size >= @min_count")
+        )
+        ax.plot(
+            stats.index,
+            stats["median"],
+            color = color,
+            linewidth = 2,
+            marker = "o",
+            markersize = 4,
+            markeredgecolor = SURFACE,
+            label = fuel
+        )
+
+    ax.legend(frameon = False, fontsize = 8, labelcolor = TEXT)
+    _style_axis(ax, "Median RVR by age and fuel", "Age (months)", "Median RVR")
+
+# Panel 3: RVR by age band
+def _plot_rvr_by_age_band(
+    ax: plt.Axes,
+    df: pd.DataFrame
+) -> None:
+
+    """
+    Draw RVR box plots for each age band.
+
+    Description:
+        Age bands are ordinal, so they use the light-to-dark blue ramp. The
+        band names sit on the x-axis, so no legend is needed.
+
+    Args:
+        ax (plt.Axes)     : Target axis.
+        df (pd.DataFrame) : Cleaned data with "rvr" and "age_band".
+
+    Returns:
+        None
+    """
+
+    groups = [df.loc[df["age_band"] == band, "rvr"].to_numpy() for band in AGE_BAND_ORDER]
+    box = ax.boxplot(
+        groups,
+        tick_labels = AGE_BAND_ORDER,
+        patch_artist = True,
+        showfliers = False,
+        widths = 0.6,
+        medianprops = {"color": TEXT, "linewidth": 1.4},
+        whiskerprops = {"color": AXIS},
+        capprops = {"color": AXIS}
+    )
+
+    for patch, color in zip(box["boxes"], AGE_BAND_RAMP):
+        patch.set_facecolor(color)
+        patch.set_edgecolor(SURFACE)
+
+    _style_axis(ax, "RVR by age band", "Age band", "RVR")
+
+# Panel 4: Volume by segment
+def _plot_segment_volume(
+    ax: plt.Axes,
+    df: pd.DataFrame
+) -> None:
+
+    """
+    Draw the number of contracts in each segment.
+
+    Description:
+        Horizontal bars sorted by volume, one colour. Counts are labelled at
+        the bar end because the segment sizes are the point of the panel:
+        thin segments (e.g. pickup_CNG) will rely on partial pooling in Stage 1.
+
+    Args:
+        ax (plt.Axes)     : Target axis.
+        df (pd.DataFrame) : Cleaned data with "segment".
+
+    Returns:
+        None
+    """
+
+    counts = df["segment"].value_counts().sort_values()
+    ax.barh(counts.index, counts.to_numpy(), color = SINGLE, height = 0.65)
+
+    for y, value in enumerate(counts.to_numpy()):
+        ax.annotate(
+            f"{value:,}",
+            xy = (value, y),
+            xytext = (4, 0),
+            textcoords = "offset points",
+            va = "center",
+            fontsize = 8,
+            color = TEXT
+        )
+
+    ax.set_xlim(0, counts.max() * 1.15)
+    _style_axis(ax, "Contracts by segment", "Contracts", "", grid_axis = "x")
+
+# Panel 5: Heatmap of median RVR
+def _plot_segment_age_heatmap(
+    ax: plt.Axes,
+    df: pd.DataFrame,
+    min_count: int = 30
+) -> None:
+
+    """
+    Draw median RVR for each segment and age band as a heatmap.
+
+    Description:
+        Cells with fewer than min_count contracts are left blank rather than
+        shown as unreliable medians. A colour bar carries the scale.
+
+    Args:
+        ax (plt.Axes)      : Target axis.
+        df (pd.DataFrame)  : Cleaned data with "segment", "age_band", "rvr".
+        min_count (int)    : Minimum contracts for a cell to be coloured.
+
+    Returns:
+        None
+    """
+
+    grouped = df.groupby(["segment", "age_band"], observed = True)["rvr"]
+    median = grouped.median().unstack().reindex(columns = AGE_BAND_ORDER)
+    size = grouped.size().unstack().reindex(columns = AGE_BAND_ORDER)
+    median = median.where(size >= min_count)
+    median = median.loc[df["segment"].value_counts().index]
+
+    image = ax.imshow(median.to_numpy(), cmap = SEQUENTIAL, aspect = "auto", vmin = 0.2, vmax = 0.9)
+    ax.set_xticks(range(len(median.columns)), labels = median.columns)
+    ax.set_yticks(range(len(median.index)), labels = median.index)
+
+    for row in range(median.shape[0]):
+        for col in range(median.shape[1]):
+            value = median.iat[row, col]
+            if pd.notna(value):
+                ax.text(
+                    col, row, f"{value:.2f}",
+                    ha = "center", va = "center", fontsize = 7.5,
+                    color = _text_on(SEQUENTIAL((value - 0.2) / 0.7))
+                )
+
+    colorbar = plt.colorbar(image, ax = ax, fraction = 0.046, pad = 0.03)
+    colorbar.ax.tick_params(labelsize = 8, colors = TEXT_MUTED, length = 2)
+    colorbar.outline.set_visible(False)
+    colorbar.set_label("Median RVR", fontsize = 8, color = TEXT_MUTED)
+
+    _style_axis(ax, "Median RVR by segment and age band", "Age band", "", grid_axis = "y")
+    ax.grid(False)
+    for side in ["left", "bottom"]:
+        ax.spines[side].set_visible(False)
+
+# Panel 6: Monthly volume
+def _plot_monthly_volume(
+    ax: plt.Axes,
+    df: pd.DataFrame
+) -> None:
+
+    """
+    Draw the number of contracts sold in each calendar month.
+
+    Description:
+        Shows the sample window and any gaps in time, which matter because
+        Stage 1 is trained and tested with a time-based cutoff.
+
+    Args:
+        ax (plt.Axes)     : Target axis.
+        df (pd.DataFrame) : Cleaned data with "sold_date".
+
+    Returns:
+        None
+    """
+
+    monthly = df.groupby(df["sold_date"].dt.to_period("M")).size()
+    ax.plot(monthly.index.to_timestamp(), monthly.to_numpy(), color = SINGLE, linewidth = 2)
+    ax.xaxis.set_major_locator(mdates.MonthLocator(bymonth = [1, 7]))
+    ax.xaxis.set_major_formatter(mdates.DateFormatter("%Y-%m"))
+    _style_axis(ax, "Contracts sold per month", "Sold month", "Contracts")
+
+# Main EDA figure
+def plot_eda(
+    df: pd.DataFrame,
+    save_path: str | None = None
+) -> plt.Figure:
+
+    """
+    Draw the six-panel EDA figure for the cleaned used-car data.
+
+    Description:
+        Panels: RVR distribution, median RVR by age and fuel, RVR by age
+        band, contracts by segment, median RVR heatmap by segment and age
+        band, and monthly sold volume. Each panel answers one modelling
+        question for Stage 1 (curve shape, segment pooling, time split).
+
+    Args:
+        df (pd.DataFrame)      : Cleaned data from clean_and_engineer().
+        save_path (str | None) : Optional PNG path; the figure is not saved when None.
+
+    Returns:
+        plt.Figure: The assembled figure.
+    """
+
+    fig, axes = plt.subplots(2, 3, figsize = (17, 9), facecolor = SURFACE)
+    axes = axes.ravel()
+
+    _plot_rvr_distribution(axes[0], df)
+    _plot_rvr_by_age_fuel(axes[1], df)
+    _plot_rvr_by_age_band(axes[2], df)
+    _plot_segment_volume(axes[3], df)
+    _plot_segment_age_heatmap(axes[4], df)
+    _plot_monthly_volume(axes[5], df)
+
+    fig.suptitle(
+        "Used car residual value: exploratory analysis",
+        x = 0.01, ha = "left", fontsize = 14, fontweight = "bold", color = TEXT
+    )
+    fig.tight_layout(rect = (0, 0, 1, 0.96))
+
+    if save_path is not None:
+        fig.savefig(save_path, dpi = 150, facecolor = SURFACE, bbox_inches = "tight")
+
+    return fig
