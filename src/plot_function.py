@@ -387,3 +387,96 @@ def plot_eda(
         fig.savefig(save_path, dpi = 150, facecolor = SURFACE, bbox_inches = "tight")
 
     return fig
+
+# Stage 1 curves by segment
+def plot_weibull_curves(
+    bayes_result: dict,
+    df: pd.DataFrame | None = None,
+    t_max: int = 84,
+    n_cols: int = 4,
+    bin_months: int = 6,
+    min_count: int = 20,
+    save_path: str | None = None
+) -> plt.Figure:
+
+    """
+    Draw the Stage 1 posterior Weibull curve for every segment.
+
+    Description:
+        One small panel per segment on a shared 0-1 RVR axis. The line is the
+        posterior mean curve and the band is the 80% posterior interval of the
+        curve (parameter uncertainty only, not the spread of individual cars).
+        When df is given, observed median RVR per age bin is overlaid so the
+        fit and any extrapolation beyond the observed ages can be judged by eye.
+
+    Args:
+        bayes_result (dict)    : Output of fit_hierarchical_weibull().
+        df (pd.DataFrame|None) : Data with "segment", "age_months", "rvr" for the overlay.
+        t_max (int)            : Maximum age in months on the x-axis.
+        n_cols (int)           : Number of panel columns.
+        bin_months (int)       : Width of the age bins for observed medians.
+        min_count (int)        : Minimum contracts for an observed bin to be drawn.
+        save_path (str | None) : Optional PNG path; not saved when None.
+
+    Returns:
+        plt.Figure: The assembled figure.
+    """
+
+    from src.stage1_hierachical_model import get_curve_params
+
+    seg_names = bayes_result["seg_names"]
+    n_seg = len(seg_names)
+    lam, k, r0 = get_curve_params(bayes_result)
+
+    t = np.linspace(0, t_max, 200)
+    n_rows = int(np.ceil(n_seg / n_cols))
+    fig, axes = plt.subplots(
+        n_rows, n_cols, figsize = (4.2 * n_cols, 3.4 * n_rows),
+        sharex = True, sharey = True, facecolor = SURFACE
+    )
+    axes = np.atleast_1d(axes).ravel()
+
+    for i, name in enumerate(seg_names):
+        ax = axes[i]
+        curves = r0[:, i][None, :] * np.exp(-((t[:, None] / lam[:, i][None, :]) ** k[:, i][None, :]))
+        ax.fill_between(
+            t, np.percentile(curves, 10, axis = 1), np.percentile(curves, 90, axis = 1),
+            color = CATEGORICAL[0], alpha = 0.25, linewidth = 0, label = "Curve 80% interval"
+        )
+        ax.plot(t, curves.mean(axis = 1), color = CATEGORICAL[0], linewidth = 2, label = "Posterior mean curve")
+
+        n_obs = 0
+        if df is not None:
+            sub = df[df["segment"] == name]
+            n_obs = len(sub)
+            binned = (
+                sub.assign(age_bin = (sub["age_months"] // bin_months) * bin_months + bin_months / 2)
+                .groupby("age_bin")["rvr"]
+                .agg(["median", "size"])
+                .query("size >= @min_count")
+            )
+            ax.plot(
+                binned.index, binned["median"], linestyle = "none", marker = "o", markersize = 5,
+                color = CATEGORICAL[1], markeredgecolor = SURFACE, label = "Observed median"
+            )
+
+        ax.set_ylim(0, 1.02)
+        ax.set_xlim(0, t_max)
+        title = f"{name} (n={n_obs:,})" if df is not None else name
+        _style_axis(ax, title, "Age (months)", "RVR")
+
+    for ax in axes[n_seg:]:
+        ax.set_visible(False)
+
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc = "upper right", frameon = False, fontsize = 9, ncol = len(labels))
+    fig.suptitle(
+        "Stage 1 hierarchical Weibull: RVR curve by segment",
+        x = 0.01, ha = "left", fontsize = 14, fontweight = "bold", color = TEXT
+    )
+    fig.tight_layout(rect = (0, 0, 1, 0.95))
+
+    if save_path is not None:
+        fig.savefig(save_path, dpi = 150, facecolor = SURFACE, bbox_inches = "tight")
+
+    return fig
