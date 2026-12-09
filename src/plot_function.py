@@ -480,3 +480,168 @@ def plot_weibull_curves(
         fig.savefig(save_path, dpi = 150, facecolor = SURFACE, bbox_inches = "tight")
 
     return fig
+
+# Grade colours: ordinal ramp, dark = strongest collateral
+GRADE_COLORS = {"A": "#0f4a96", "B": "#1b64be", "C": "#519ced", "D": "#84b9f3"}
+
+# Test-period fit by age
+def plot_test_fit(
+    df: pd.DataFrame,
+    bin_months: int = 6,
+    min_count: int = 30,
+    save_path: str | None = None
+) -> plt.Figure:
+
+    """
+    Compare observed RVR with Stage 1 and two-stage predictions by age.
+
+    Description:
+        Per age bin: median observed RVR, median Stage 1 curve, median
+        two-stage p50, and the median p10-p90 band. Shows whether Stage 2
+        closes the gap left by the curve and whether the band is wide enough.
+
+    Args:
+        df (pd.DataFrame)      : Output of add_rvr_quantiles() with "rvr" and "age_months".
+        bin_months (int)       : Width of age bins in months (Default: 6).
+        min_count (int)        : Minimum contracts for a bin to be drawn (Default: 30).
+        save_path (str | None) : Optional PNG path; not saved when None.
+
+    Returns:
+        plt.Figure: The figure.
+    """
+
+    data = df.assign(age_bin = (df["age_months"] // bin_months) * bin_months + bin_months / 2)
+    stats = (
+        data.groupby("age_bin")
+        .agg(
+            n = ("rvr", "size"),
+            observed = ("rvr", "median"),
+            stage1 = ("theoretical_rvr", "median"),
+            p50 = ("rvr_q50", "median"),
+            p10 = ("rvr_q10", "median"),
+            p90 = ("rvr_q90", "median")
+        )
+        .query("n >= @min_count")
+    )
+
+    fig, ax = plt.subplots(figsize = (9, 5), facecolor = SURFACE)
+    ax.fill_between(stats.index, stats["p10"], stats["p90"], color = CATEGORICAL[0], alpha = 0.18, linewidth = 0, label = "Two-stage p10-p90")
+    ax.plot(stats.index, stats["p50"], color = CATEGORICAL[0], linewidth = 2, label = "Two-stage p50")
+    ax.plot(stats.index, stats["stage1"], color = CATEGORICAL[2], linewidth = 2, label = "Stage 1 curve")
+    ax.plot(stats.index, stats["observed"], linestyle = "none", marker = "o", markersize = 6, color = CATEGORICAL[1], markeredgecolor = SURFACE, label = "Observed median")
+
+    ax.legend(frameon = False, fontsize = 9, labelcolor = TEXT)
+    _style_axis(ax, "Test period: observed vs predicted RVR by age (medians)", "Age (months)", "RVR")
+    fig.tight_layout()
+
+    if save_path is not None:
+        fig.savefig(save_path, dpi = 150, facecolor = SURFACE, bbox_inches = "tight")
+
+    return fig
+
+# Single vehicle schedule
+def plot_vehicle_schedule(
+    schedule: pd.DataFrame,
+    title: str,
+    save_path: str | None = None
+) -> plt.Figure:
+
+    """
+    Draw the projected price and RVR schedule of one vehicle.
+
+    Description:
+        Left: price p50 with the p10-p90 band and the original car price as a
+        reference line. Right: RVR p50 with band and the Stage 1 curve.
+
+    Args:
+        schedule (pd.DataFrame) : Output of predict_rvr_paths() for one contract.
+        title (str)             : Figure title.
+        save_path (str | None)  : Optional PNG path; not saved when None.
+
+    Returns:
+        plt.Figure: The figure.
+    """
+
+    fig, axes = plt.subplots(1, 2, figsize = (14, 4.8), facecolor = SURFACE)
+    car_price = float(schedule["car_price"].iloc[0])
+
+    ax = axes[0]
+    ax.fill_between(schedule["year"], schedule["price_q10"] / 1e3, schedule["price_q90"] / 1e3, color = CATEGORICAL[0], alpha = 0.18, linewidth = 0, label = "p10-p90")
+    ax.plot(schedule["year"], schedule["price_q50"] / 1e3, color = CATEGORICAL[0], linewidth = 2, marker = "o", markersize = 5, markeredgecolor = SURFACE, label = "p50")
+    ax.axhline(car_price / 1e3, color = AXIS, linewidth = 1)
+    ax.annotate(f"Car price {car_price / 1e3:,.0f}k", xy = (schedule["year"].min(), car_price / 1e3), xytext = (0, -12), textcoords = "offset points", fontsize = 8, color = TEXT_MUTED)
+    ax.set_ylim(0, car_price / 1e3 * 1.08)
+    ax.legend(frameon = False, fontsize = 9, labelcolor = TEXT, loc = "lower left")
+    _style_axis(ax, "Projected price", "Years since contract", "Price (THB thousand)")
+
+    ax = axes[1]
+    ax.fill_between(schedule["year"], schedule["rvr_q10"], schedule["rvr_q90"], color = CATEGORICAL[0], alpha = 0.18, linewidth = 0, label = "p10-p90")
+    ax.plot(schedule["year"], schedule["rvr_q50"], color = CATEGORICAL[0], linewidth = 2, marker = "o", markersize = 5, markeredgecolor = SURFACE, label = "p50")
+    ax.plot(schedule["year"], schedule["theoretical_rvr"], color = CATEGORICAL[2], linewidth = 2, label = "Stage 1 curve")
+    ax.set_ylim(0, 1)
+    ax.legend(frameon = False, fontsize = 9, labelcolor = TEXT, loc = "lower left")
+    _style_axis(ax, "Projected RVR", "Years since contract", "RVR")
+
+    fig.suptitle(title, x = 0.01, ha = "left", fontsize = 13, fontweight = "bold", color = TEXT)
+    fig.tight_layout(rect = (0, 0, 1, 0.93))
+
+    if save_path is not None:
+        fig.savefig(save_path, dpi = 150, facecolor = SURFACE, bbox_inches = "tight")
+
+    return fig
+
+# Portfolio collateral and grades
+def plot_portfolio(
+    collateral: pd.DataFrame,
+    graded: pd.DataFrame,
+    save_path: str | None = None
+) -> plt.Figure:
+
+    """
+    Draw portfolio collateral value, LTV path and collateral grade mix.
+
+    Description:
+        Panel 1: total collateral (p50) with the p10-p90 band.
+        Panel 2: LTV on the origination financed amount, base (p50) and
+        stress (p10), with LTV = 1 as reference.
+        Panel 3: number of contracts per grade, labelled with counts and shares.
+
+    Args:
+        collateral (pd.DataFrame) : Output of summarize_collateral().
+        graded (pd.DataFrame)     : Output of assign_collateral_grade().
+        save_path (str | None)    : Optional PNG path; not saved when None.
+
+    Returns:
+        plt.Figure: The figure.
+    """
+
+    fig, axes = plt.subplots(1, 3, figsize = (17, 4.8), facecolor = SURFACE)
+
+    ax = axes[0]
+    ax.fill_between(collateral["year"], collateral["collateral_stress"] / 1e9, collateral["collateral_upside"] / 1e9, color = CATEGORICAL[0], alpha = 0.18, linewidth = 0, label = "p10-p90")
+    ax.plot(collateral["year"], collateral["collateral_base"] / 1e9, color = CATEGORICAL[0], linewidth = 2, marker = "o", markersize = 5, markeredgecolor = SURFACE, label = "p50")
+    ax.set_ylim(bottom = 0)
+    ax.legend(frameon = False, fontsize = 9, labelcolor = TEXT)
+    _style_axis(ax, "Portfolio collateral value", "Years since contract", "THB billion")
+
+    ax = axes[1]
+    ax.plot(collateral["year"], collateral["ltv_base"], color = CATEGORICAL[0], linewidth = 2, marker = "o", markersize = 5, markeredgecolor = SURFACE, label = "Base (p50)")
+    ax.plot(collateral["year"], collateral["ltv_stress"], color = CATEGORICAL[1], linewidth = 2, marker = "o", markersize = 5, markeredgecolor = SURFACE, label = "Stress (p10)")
+    ax.axhline(1.0, color = AXIS, linewidth = 1)
+    ax.legend(frameon = False, fontsize = 9, labelcolor = TEXT)
+    _style_axis(ax, "LTV on financed amount (no amortisation)", "Years since contract", "LTV")
+
+    ax = axes[2]
+    counts = graded["grade"].value_counts().reindex(["A", "B", "C", "D"]).fillna(0).astype(int)
+    ax.bar(counts.index, counts.to_numpy(), color = [GRADE_COLORS[g] for g in counts.index], width = 0.65)
+    for x, value in enumerate(counts.to_numpy()):
+        ax.annotate(f"{value:,} ({value / counts.sum():.0%})", xy = (x, value), xytext = (0, 3), textcoords = "offset points", ha = "center", fontsize = 8, color = TEXT)
+    ax.set_ylim(0, counts.max() * 1.15)
+    _style_axis(ax, "Collateral grade at 36 months", "Grade (p10 RVR)", "Contracts")
+
+    fig.tight_layout()
+
+    if save_path is not None:
+        fig.savefig(save_path, dpi = 150, facecolor = SURFACE, bbox_inches = "tight")
+
+    return fig
