@@ -14,9 +14,8 @@ TIME_GRIDS = {
     "monthly": np.arange(1, 85)
 }
 
-# Collateral grade cut-offs on p10 RVR (lower bound of each grade)
-GRADE_BINS = [-np.inf, 0.35, 0.50, 0.65, np.inf]
-GRADE_LABELS = ["D", "C", "B", "A"]
+# Target share of training contracts per grade, worst to best
+GRADE_SHARES = {"D": 0.20, "C": 0.30, "B": 0.30, "A": 0.20}
 
 # Horizon feature frame
 def build_horizon_frame(
@@ -180,13 +179,79 @@ def summarize_collateral(
 
     return summary
 
+# Calibrate grade cut-offs
+def calibrate_grade_cutoffs(
+    df_train: pd.DataFrame,
+    bayes_result: dict,
+    model: NGBRegressor,
+    encoders: dict,
+    target_age_months: int = 36,
+    shares: dict = GRADE_SHARES,
+    n_posterior: int = 200
+) -> dict:
+
+    """
+    Set collateral grade cut-offs from the training portfolio.
+
+    Description:
+        Projects every training contract to target_age_months and takes its
+        p10 (stress) RVR. Cut-offs are the percentiles of that distribution
+        that give the target share per grade (default D 20%, C 30%, B 30%,
+        A 20%). The cut-offs are fixed once here and then applied unchanged
+        to test and new contracts, so a change in portfolio mix (segment,
+        condition, used/new) shows up as a shift between grades rather than
+        being re-normalised away. The model has no calendar-time feature, so
+        a market-wide price fall is not reflected in the grades.
+
+    Args:
+        df_train (pd.DataFrame) : Training contracts, one row per contract.
+        bayes_result (dict)     : Output of fit_hierarchical_weibull().
+        model (NGBRegressor)    : Fitted Stage 2 model.
+        encoders (dict)         : Output of build_encoder().
+        target_age_months (int) : Grading horizon in months (Default: 36).
+        shares (dict)           : Target share per grade, ordered worst to best (Default: GRADE_SHARES).
+        n_posterior (int)       : Posterior draws for Stage 1 (Default: 200).
+
+    Returns:
+        dict: {
+            "target_age_months" : int   - grading horizon,
+            "labels"            : list  - grades from worst to best,
+            "bins"              : list  - p10 RVR bin edges, -inf to +inf,
+            "table"             : pd.DataFrame - lower bound and target share per grade
+        }
+    """
+
+    paths = predict_rvr_paths(
+        df_train, bayes_result, model, encoders,
+        t_arr = np.array([target_age_months]), n_posterior = n_posterior
+    )
+
+    labels = list(shares)
+    cum_share = np.cumsum(list(shares.values()))[:-1]
+    edges = np.quantile(paths["rvr_q10"].to_numpy(), cum_share)
+    bins = [-np.inf] + edges.tolist() + [np.inf]
+
+    table = pd.DataFrame({
+        "grade": labels,
+        "p10_rvr_from": bins[:-1],
+        "p10_rvr_to": bins[1:],
+        "target_share": list(shares.values())
+    }).iloc[::-1].reset_index(drop = True)
+
+    return {
+        "target_age_months": target_age_months,
+        "labels": labels,
+        "bins": bins,
+        "table": table
+    }
+
 # Collateral grading
 def assign_collateral_grade(
     df_portfolio: pd.DataFrame,
     bayes_result: dict,
     model: NGBRegressor,
     encoders: dict,
-    target_age_months: int = 36,
+    cutoffs: dict,
     n_posterior: int = 200
 ) -> pd.DataFrame:
 
@@ -194,17 +259,17 @@ def assign_collateral_grade(
     Grade every contract's collateral A-D on its stress RVR at one horizon.
 
     Description:
-        Projects all contracts to target_age_months in one batch and grades on
-        the p10 RVR: A >= 0.65, B >= 0.50, C >= 0.35, D < 0.35. The haircut is
-        1 - p10 RVR, i.e. the share of the original car price that may not be
-        recovered under stress.
+        Projects all contracts to the calibrated horizon in one batch and
+        grades on the p10 RVR using the fixed cut-offs from
+        calibrate_grade_cutoffs(). The haircut is 1 - p10 RVR, i.e. the share
+        of the original car price that may not be recovered under stress.
 
     Args:
         df_portfolio (pd.DataFrame) : One row per contract.
         bayes_result (dict)         : Output of fit_hierarchical_weibull().
         model (NGBRegressor)        : Fitted Stage 2 model.
         encoders (dict)             : Output of build_encoder().
-        target_age_months (int)     : Grading horizon in months (Default: 36).
+        cutoffs (dict)              : Output of calibrate_grade_cutoffs().
         n_posterior (int)           : Posterior draws for Stage 1 (Default: 200).
 
     Returns:
@@ -214,14 +279,14 @@ def assign_collateral_grade(
 
     paths = predict_rvr_paths(
         df_portfolio, bayes_result, model, encoders,
-        t_arr = np.array([target_age_months]), n_posterior = n_posterior
+        t_arr = np.array([cutoffs["target_age_months"]]), n_posterior = n_posterior
     )
 
     graded = df_portfolio.copy()
     graded["rvr_p10_t"] = paths["rvr_q10"].to_numpy()
     graded["rvr_p50_t"] = paths["rvr_q50"].to_numpy()
     graded["rvr_p90_t"] = paths["rvr_q90"].to_numpy()
-    graded["grade"] = pd.cut(graded["rvr_p10_t"], bins = GRADE_BINS, labels = GRADE_LABELS)
+    graded["grade"] = pd.cut(graded["rvr_p10_t"], bins = cutoffs["bins"], labels = cutoffs["labels"])
     graded["grade"] = graded["grade"].cat.reorder_categories(["A", "B", "C", "D"], ordered = True)
     graded["haircut_pct"] = ((1 - graded["rvr_p10_t"]) * 100).round(1)
 
