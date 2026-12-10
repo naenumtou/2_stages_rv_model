@@ -645,3 +645,206 @@ def plot_portfolio(
         fig.savefig(save_path, dpi = 150, facecolor = SURFACE, bbox_inches = "tight")
 
     return fig
+
+# SHAP importance for location and scale
+def plot_shap_importance(
+    importance: pd.DataFrame,
+    top_n: int = 12,
+    save_path: str | None = None
+) -> plt.Figure:
+
+    """
+    Draw mean |SHAP| per feature for the NGBoost location and scale.
+
+    Description:
+        Left: features that move the predicted RVR (loc, RVR units).
+        Right: features that widen or narrow the p10-p90 band (log scale).
+        Each panel is sorted on its own parameter.
+
+    Args:
+        importance (pd.DataFrame) : Output of shap_importance().
+        top_n (int)               : Features shown per panel (Default: 12).
+        save_path (str | None)    : Optional PNG path; not saved when None.
+
+    Returns:
+        plt.Figure: The figure.
+    """
+
+    fig, axes = plt.subplots(1, 2, figsize = (15, 5.5), facecolor = SURFACE)
+    panels = [
+        ("loc_mean_abs", "Location: shift of predicted RVR", "Mean |SHAP| (RVR)", CATEGORICAL[0], "{:.4f}"),
+        ("scale_mean_abs", "Scale: width of the p10-p90 band", "Mean |SHAP| (log std)", CATEGORICAL[1], "{:.3f}")
+    ]
+
+    for ax, (col, title, xlabel, color, fmt) in zip(axes, panels):
+        data = importance.nlargest(top_n, col).iloc[::-1]
+        ax.barh(data["feature"], data[col], color = color, height = 0.65)
+        for y, value in enumerate(data[col]):
+            ax.annotate(fmt.format(value), xy = (value, y), xytext = (4, 0), textcoords = "offset points", va = "center", fontsize = 8, color = TEXT)
+        ax.set_xlim(0, data[col].max() * 1.18)
+        _style_axis(ax, title, xlabel, "", grid_axis = "x")
+
+    fig.tight_layout()
+
+    if save_path is not None:
+        fig.savefig(save_path, dpi = 150, facecolor = SURFACE, bbox_inches = "tight")
+
+    return fig
+
+# SHAP dependence for numeric features
+def plot_shap_dependence(
+    shap_values: pd.DataFrame,
+    df: pd.DataFrame,
+    features: list,
+    clip_quantile: float = 0.99,
+    save_path: str | None = None
+) -> plt.Figure:
+
+    """
+    Draw feature value against SHAP value for numeric features.
+
+    Description:
+        One panel per feature on a shared y-axis, so effect sizes compare
+        directly. Feature values above clip_quantile are hidden to keep the
+        x-axis readable (e.g. km_per_month has extreme values from very short
+        contracts). A horizontal line marks zero effect.
+
+    Args:
+        shap_values (pd.DataFrame) : SHAP values for one parameter.
+        df (pd.DataFrame)          : Explained rows with original feature values.
+        features (list)            : Numeric features to plot.
+        clip_quantile (float)      : Upper quantile of x shown (Default: 0.99).
+        save_path (str | None)     : Optional PNG path; not saved when None.
+
+    Returns:
+        plt.Figure: The figure.
+    """
+
+    fig, axes = plt.subplots(1, len(features), figsize = (4.3 * len(features), 4.2), sharey = True, facecolor = SURFACE)
+    axes = np.atleast_1d(axes)
+
+    for ax, feature in zip(axes, features):
+        x = df[feature].astype(float)
+        keep = x <= x.quantile(clip_quantile)
+        ax.scatter(x[keep], shap_values.loc[keep, feature], s = 6, alpha = 0.25, color = CATEGORICAL[0], linewidths = 0)
+        ax.axhline(0, color = AXIS, linewidth = 1)
+        _style_axis(ax, feature, feature, "SHAP (RVR)" if ax is axes[0] else "")
+
+    fig.suptitle("SHAP dependence: effect on predicted RVR", x = 0.01, ha = "left", fontsize = 13, fontweight = "bold", color = TEXT)
+    fig.tight_layout(rect = (0, 0, 1, 0.92))
+
+    if save_path is not None:
+        fig.savefig(save_path, dpi = 150, facecolor = SURFACE, bbox_inches = "tight")
+
+    return fig
+
+# SHAP by category level
+def plot_shap_categorical(
+    category_table: pd.DataFrame,
+    features: list,
+    save_path: str | None = None
+) -> plt.Figure:
+
+    """
+    Draw the mean SHAP value of each level of categorical features.
+
+    Description:
+        One panel per feature on a shared x-axis. Bars right of zero raise the
+        predicted RVR, bars left of zero lower it; the value is labelled at
+        the bar end and the level size n is in the tick label.
+
+    Args:
+        category_table (pd.DataFrame) : Output of shap_by_category().
+        features (list)               : Features to plot.
+        save_path (str | None)        : Optional PNG path; not saved when None.
+
+    Returns:
+        plt.Figure: The figure.
+    """
+
+    heights = [max(len(category_table[category_table["feature"] == f]), 2) for f in features]
+    fig, axes = plt.subplots(
+        len(features), 1, figsize = (9, 0.42 * sum(heights) + 1.2 * len(features)),
+        sharex = True, gridspec_kw = {"height_ratios": heights}, facecolor = SURFACE
+    )
+    axes = np.atleast_1d(axes)
+    limit = category_table[category_table["feature"].isin(features)]["mean_shap"].abs().max() * 1.35
+
+    for ax, feature in zip(axes, features):
+        data = category_table[category_table["feature"] == feature].sort_values("mean_shap")
+        labels = [f"{level} (n={n:,})" for level, n in zip(data["level"], data["n"])]
+        ax.barh(labels, data["mean_shap"], color = CATEGORICAL[0], height = 0.6)
+        ax.axvline(0, color = AXIS, linewidth = 1)
+        for y, value in enumerate(data["mean_shap"]):
+            ax.annotate(f"{value:+.3f}", xy = (value, y), xytext = (4 if value >= 0 else -4, 0), textcoords = "offset points", ha = "left" if value >= 0 else "right", va = "center", fontsize = 8, color = TEXT)
+        ax.set_xlim(-limit, limit)
+        _style_axis(ax, feature, "Mean SHAP (RVR)" if ax is axes[-1] else "", "", grid_axis = "x")
+
+    fig.tight_layout()
+
+    if save_path is not None:
+        fig.savefig(save_path, dpi = 150, facecolor = SURFACE, bbox_inches = "tight")
+
+    return fig
+
+# Single contract waterfall
+def plot_contract_waterfall(
+    table: pd.DataFrame,
+    title: str,
+    save_path: str | None = None
+) -> plt.Figure:
+
+    """
+    Draw the walk from the Stage 1 curve to the final p50 RVR for one contract.
+
+    Description:
+        The first bar is the Stage 1 curve value from zero; each following bar
+        starts where the previous one ended. Contributions that raise RVR and
+        those that lower it use two colours, identified by the legend; the
+        signed value is labelled on every bar. The last bar is the final p50.
+
+    Args:
+        table (pd.DataFrame)   : Output of explain_contract().
+        title (str)            : Figure title.
+        save_path (str | None) : Optional PNG path; not saved when None.
+
+    Returns:
+        plt.Figure: The figure.
+    """
+
+    labels = [c if v == "" else f"{c} = {v}" for c, v in zip(table["component"], table["value"])]
+    final = table["cumulative"].iloc[-1]
+    stage2 = table.iloc[1:]
+    start = table["cumulative"].shift(1).fillna(0).iloc[1:]
+
+    fig, ax = plt.subplots(figsize = (10, 0.5 * len(table) + 1.8), facecolor = SURFACE)
+    y_pos = np.arange(len(table) + 1)[::-1]
+
+    ax.barh(y_pos[0], table["contribution"].iloc[0], color = AXIS, height = 0.6)
+    ax.annotate(f"{table['contribution'].iloc[0]:.3f}", xy = (table["contribution"].iloc[0], y_pos[0]), xytext = (4, 0), textcoords = "offset points", va = "center", fontsize = 8, color = TEXT)
+
+    for i, (value, left) in enumerate(zip(stage2["contribution"], start), start = 1):
+        color = CATEGORICAL[0] if value >= 0 else CATEGORICAL[1]
+        ax.barh(y_pos[i], value, left = left, color = color, height = 0.6)
+        edge = max(left, left + value)
+        ax.annotate(f"{value:+.4f}", xy = (edge, y_pos[i]), xytext = (4, 0), textcoords = "offset points", va = "center", fontsize = 8, color = TEXT)
+
+    ax.barh(y_pos[-1], final, color = TEXT_MUTED, height = 0.6)
+    ax.annotate(f"{final:.3f}", xy = (final, y_pos[-1]), xytext = (4, 0), textcoords = "offset points", va = "center", fontsize = 8, color = TEXT)
+
+    ax.set_yticks(y_pos, labels = labels + ["Final p50 RVR"])
+    lo = min(table["cumulative"].min(), table["contribution"].iloc[0]) 
+    ax.set_xlim(max(0, lo - 0.08), table["cumulative"].max() + 0.06)
+
+    handles = [
+        plt.Rectangle((0, 0), 1, 1, color = CATEGORICAL[0]),
+        plt.Rectangle((0, 0), 1, 1, color = CATEGORICAL[1])
+    ]
+    ax.legend(handles, ["Raises RVR", "Lowers RVR"], frameon = False, fontsize = 9, loc = "lower right")
+    _style_axis(ax, title, "RVR", "", grid_axis = "x")
+    fig.tight_layout()
+
+    if save_path is not None:
+        fig.savefig(save_path, dpi = 150, facecolor = SURFACE, bbox_inches = "tight")
+
+    return fig
