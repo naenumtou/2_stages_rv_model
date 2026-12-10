@@ -1,0 +1,9 @@
+contract_id,contract_date,term_months,car_model,model_year,car_price,down_percent,used_type,condition,color,wheel,transmission,door,engine,fuel,km_per_month
+NC-001,2026-12-01,60,Fortuner,2026,1500000,0.20,New,Fair,white,4WD,Automatic,5,2.8,Diesel,2000
+NC-002,2026-12-03,48,D-Cab,2026,950000,0.15,New,Fair,Gray,RWD,Manual,4,2.4,Diesel,3500
+NC-003,2026-12-05,48,Yaris,2025,620000,0.10,New,Fair,Red,FWD,Automatic,5,1.2,Benzene,1500
+NC-004,2026-12-08,36,Altis,2022,550000,0.25,Used,Poor,Black,FWD,Automatic,4,1.8,Benzene,4000
+NC-005,2026-12-08,60,C-Cab,2026,780000,0.05,New,Fair,White,RWD,Manual,2,2.4,Diesel,9000
+NC-006,2026-12-09,48,Yaris Cross,2026,890000,0.20,New,Fair,white,FWD,Automatic,5,1.5,Benzene,2000
+NC-007,2026-12-09,60,Camry,2026,1650000,0.30,New,Fair,Black,FWD,Automatic,4,2.5,CNG,1800
+NC-008,2026-12-10,96,Vios,2026,600000,0.10,New,Fair,white,FWD,Automatic,4,1.5,Benzene,2000

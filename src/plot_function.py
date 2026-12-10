@@ -848,3 +848,55 @@ def plot_contract_waterfall(
         fig.savefig(save_path, dpi = 150, facecolor = SURFACE, bbox_inches = "tight")
 
     return fig
+
+# RV at maturity for new contracts
+def plot_rv_at_term(
+    maturity: pd.DataFrame,
+    save_path: str | None = None
+) -> plt.Figure:
+
+    """
+    Draw the projected RV at maturity of each new contract as a range.
+
+    Description:
+        One row per contract: a line from p10 to p90 RVR at the contract's
+        term with a dot at p50. The tick label carries the contract id, model,
+        type and term; the p50 value and grade are labelled at the right.
+
+    Args:
+        maturity (pd.DataFrame) : "maturity" output of score_new_contracts().
+        save_path (str | None)  : Optional PNG path; not saved when None.
+
+    Returns:
+        plt.Figure: The figure.
+    """
+
+    data = maturity.iloc[::-1].reset_index(drop = True)
+    labels = [
+        f"{r.contract_id}  {r.car_model} ({r.used_type}, {int(r.term_months)}m)"
+        for r in data.itertuples()
+    ]
+
+    fig, ax = plt.subplots(figsize = (10, 0.55 * len(data) + 1.6), facecolor = SURFACE)
+    y = np.arange(len(data))
+
+    ax.hlines(y, data["rvr_q10_at_term"], data["rvr_q90_at_term"], color = CATEGORICAL[0], linewidth = 3, alpha = 0.35, label = "p10-p90")
+    ax.plot(data["rvr_q50_at_term"], y, linestyle = "none", marker = "o", markersize = 8, color = CATEGORICAL[0], markeredgecolor = SURFACE, label = "p50")
+
+    for i, row in data.iterrows():
+        ax.annotate(
+            f"{row['rvr_q50_at_term']:.2f}  grade {row['grade']}",
+            xy = (row["rvr_q90_at_term"], i), xytext = (6, 0), textcoords = "offset points",
+            va = "center", fontsize = 8, color = TEXT
+        )
+
+    ax.set_yticks(y, labels = labels)
+    ax.set_xlim(0, 1)
+    ax.legend(frameon = False, fontsize = 9, loc = "lower left")
+    _style_axis(ax, "Projected RVR at contract maturity", "RVR (share of car price)", "", grid_axis = "x")
+    fig.tight_layout()
+
+    if save_path is not None:
+        fig.savefig(save_path, dpi = 150, facecolor = SURFACE, bbox_inches = "tight")
+
+    return fig

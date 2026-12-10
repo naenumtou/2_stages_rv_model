@@ -38,6 +38,36 @@ MAX_AGE_MONTHS = 120
 LUXURY_MODELS = ["Camry", "Fortuner", "Lexus"]
 PICKUP_MODELS = ["C-Cab", "B-Cab", "D-Cab"]
 
+# Brand tier and segment
+def add_segment(
+    df: pd.DataFrame
+) -> pd.DataFrame:
+
+    """
+    Add brand tier and Stage 1 segment from car model and fuel.
+
+    Description:
+        brand_tier is luxury for LUXURY_MODELS, pickup for PICKUP_MODELS and
+        standard otherwise; segment = brand_tier + "_" + fuel. Shared by the
+        cleaning pipeline and new-contract scoring so both use one rule.
+
+    Args:
+        df (pd.DataFrame) : Data with "car_model" and "fuel".
+
+    Returns:
+        pd.DataFrame: Copy of df with "brand_tier" and "segment".
+    """
+
+    df = df.copy()
+    df["brand_tier"] = np.select(
+        [df["car_model"].isin(LUXURY_MODELS), df["car_model"].isin(PICKUP_MODELS)],
+        ["luxury", "pickup"],
+        default = "standard"
+    )
+    df["segment"] = df["brand_tier"] + "_" + df["fuel"]
+
+    return df
+
 # Load raw data
 def load_raw_data(
     path: str
@@ -226,15 +256,8 @@ def clean_and_engineer(
     # Missing color is kept as its own category
     df["color"] = df["color"].fillna("Unknown")
 
-    # Brand tier mapping
-    df["brand_tier"] = np.select(
-        [df["car_model"].isin(LUXURY_MODELS), df["car_model"].isin(PICKUP_MODELS)],
-        ["luxury", "pickup"],
-        default = "standard"
-    )
-
-    # Segment
-    df["segment"] = df["brand_tier"] + "_" + df["fuel"]
+    # Brand tier and segment
+    df = add_segment(df)
 
     # Clip extreme RVR (outlier: salvage or data error)
     df = df[(df["rvr"] >= RVR_MIN) & (df["rvr"] <= RVR_MAX)].copy()
