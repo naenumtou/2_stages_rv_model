@@ -49,7 +49,7 @@ def add_segment(
     Description:
         brand_tier is luxury for LUXURY_MODELS, pickup for PICKUP_MODELS and
         standard otherwise; segment = brand_tier + "_" + fuel. Shared by the
-        cleaning pipeline and new-contract scoring so both use one rule.
+        cleaning pipeline and new-contract pricing so both use one rule.
 
     Args:
         df (pd.DataFrame) : Data with "car_model" and "fuel".

@@ -43,12 +43,12 @@ def build_input_profile(
         Stores the categories of each checked categorical field, the 1st and
         99th percentiles of each checked numeric field, the Stage 1 segments,
         and the longest horizon supported by the data. New contracts outside
-        this profile are flagged before scoring.
+        this profile are flagged before pricing.
 
     Args:
         df_train (pd.DataFrame) : Training data used to fit the models.
         bayes_result (dict)     : Output of fit_hierarchical_weibull().
-        max_age_months (int)    : Longest horizon allowed for scoring (Default: 84).
+        max_age_months (int)    : Longest horizon allowed for pricing (Default: 84).
 
     Returns:
         dict: {
@@ -78,16 +78,16 @@ def check_new_contracts(
 ) -> pd.DataFrame:
 
     """
-    Check every new contract against the input profile before scoring.
+    Check every new contract against the input profile before pricing.
 
     Description:
         Each issue is one row with a severity:
-        - reject  : the contract cannot be scored (missing value, segment
+        - reject  : the contract cannot be priced (missing value, segment
                     without a Stage 1 curve, term beyond the supported horizon);
-        - warning : the contract is scored but the input is outside what the
+        - warning : the contract is priced but the input is outside what the
                     model has seen (unseen category, numeric value outside the
                     training 1st-99th percentile range).
-        Missing columns stop scoring altogether and raise an error.
+        Missing columns stop pricing altogether and raise an error.
 
     Args:
         df_new (pd.DataFrame) : New contracts with INPUT_COLS.
@@ -132,8 +132,8 @@ def check_new_contracts(
 
     return pd.DataFrame(issues, columns = ["contract_id", "field", "value", "severity", "message"])
 
-# Score new contracts
-def score_new_contracts(
+# Price new contracts
+def price_new_contracts(
     df_new: pd.DataFrame,
     profile: dict,
     bayes_result: dict,
@@ -165,7 +165,7 @@ def score_new_contracts(
     Returns:
         dict: {
             "checks"   : pd.DataFrame - output of check_new_contracts(),
-            "maturity" : pd.DataFrame - one row per scored contract with RV at term and grade,
+            "maturity" : pd.DataFrame - one row per priced contract with RV at term and grade,
             "schedule" : pd.DataFrame - one row per contract and horizon
         }
     """

@@ -864,7 +864,7 @@ def plot_rv_at_term(
         type and term; the p50 value and grade are labelled at the right.
 
     Args:
-        maturity (pd.DataFrame) : "maturity" output of score_new_contracts().
+        maturity (pd.DataFrame) : "maturity" output of price_new_contracts().
         save_path (str | None)  : Optional PNG path; not saved when None.
 
     Returns:
