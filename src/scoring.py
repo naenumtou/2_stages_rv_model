@@ -149,7 +149,9 @@ def score_new_contracts(
         - RV at maturity: p10 / p50 / p90 RVR and price at term_months;
         - schedule: p10 / p50 / p90 RVR and price at each horizon in
           schedule_months up to each contract's term;
-        - collateral grade at the calibrated horizon with the fixed cut-offs.
+        - collateral grade at the calibrated horizon with the fixed cut-offs
+          (rvr_q10_grade_horizon keeps the p10 used, so the grade can be
+          recomputed after a market overlay).
         Horizons are counted from contract_date, the same clock the model
         was trained on (age_months = contract date to sale date).
 
@@ -188,6 +190,7 @@ def score_new_contracts(
     for col in ["rvr_q10", "rvr_q50", "rvr_q90", "price_q10", "price_q50", "price_q90"]:
         maturity[f"{col}_at_term"] = maturity_paths[col].to_numpy()
     maturity["financed_amount"] = maturity["car_price"] * (1 - maturity["down_percent"])
+    maturity["rvr_q10_grade_horizon"] = graded["rvr_p10_t"].to_numpy()
     maturity["grade"] = graded["grade"].to_numpy()
     maturity["haircut_pct"] = graded["haircut_pct"].to_numpy()
 

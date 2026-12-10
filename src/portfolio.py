@@ -201,7 +201,8 @@ def calibrate_grade_cutoffs(
         to test and new contracts, so a change in portfolio mix (segment,
         condition, used/new) shows up as a shift between grades rather than
         being re-normalised away. The model has no calendar-time feature, so
-        a market-wide price fall is not reflected in the grades.
+        a market-wide price fall is reflected only when a market overlay is
+        applied (apply_market_overlay, then grade_from_p10).
 
     Args:
         df_train (pd.DataFrame) : Training contracts, one row per contract.
@@ -245,6 +246,69 @@ def calibrate_grade_cutoffs(
         "table": table
     }
 
+# Grade from stress RVR
+def grade_from_p10(
+    rvr_p10: pd.Series,
+    cutoffs: dict
+) -> pd.Series:
+
+    """
+    Map stress (p10) RVR values to collateral grades with fixed cut-offs.
+
+    Description:
+        Shared by assign_collateral_grade() and by re-grading after a market
+        overlay, so both use the same bins and the same A-D order.
+
+    Args:
+        rvr_p10 (pd.Series) : p10 RVR at the grading horizon.
+        cutoffs (dict)      : Output of calibrate_grade_cutoffs().
+
+    Returns:
+        pd.Series: Ordered categorical grade A (best) to D (worst).
+    """
+
+    grade = pd.cut(rvr_p10, bins = cutoffs["bins"], labels = cutoffs["labels"])
+
+    return grade.cat.reorder_categories(["A", "B", "C", "D"], ordered = True)
+
+# Market overlay
+def apply_market_overlay(
+    df: pd.DataFrame,
+    factor: float
+) -> pd.DataFrame:
+
+    """
+    Scale projected RVR and price by a market-wide factor.
+
+    Description:
+        The models have no calendar-time feature, so a market-wide price
+        level is applied outside them as stressed value = base value x
+        (1 + factor), e.g. factor = -0.13 lowers every quantile by 13%. The
+        backtest shows the 2020 shock was proportional across ages, so a
+        multiplicative factor is used. Every column named rvr_q<k>... or
+        price_q<k>... is scaled (including suffixed ones such as
+        rvr_q50_at_term), and RVR stays within [0.01, 1.0].
+
+    Args:
+        df (pd.DataFrame) : Projected values with rvr_q* and price_q* columns.
+        factor (float)    : Market factor; 0 leaves values unchanged.
+
+    Returns:
+        pd.DataFrame: Copy of df with the scaled columns.
+    """
+
+    df = df.copy()
+    rvr_cols = [c for c in df.columns if c.startswith("rvr_q")]
+
+    for col in rvr_cols:
+        scaled = (df[col] * (1 + factor)).clip(0.01, 1.0)
+        price_col = col.replace("rvr_", "price_", 1)
+        if price_col in df.columns:
+            df[price_col] = (df["car_price"] * scaled).round(0)
+        df[col] = scaled
+
+    return df
+
 # Collateral grading
 def assign_collateral_grade(
     df_portfolio: pd.DataFrame,
@@ -286,8 +350,7 @@ def assign_collateral_grade(
     graded["rvr_p10_t"] = paths["rvr_q10"].to_numpy()
     graded["rvr_p50_t"] = paths["rvr_q50"].to_numpy()
     graded["rvr_p90_t"] = paths["rvr_q90"].to_numpy()
-    graded["grade"] = pd.cut(graded["rvr_p10_t"], bins = cutoffs["bins"], labels = cutoffs["labels"])
-    graded["grade"] = graded["grade"].cat.reorder_categories(["A", "B", "C", "D"], ordered = True)
+    graded["grade"] = grade_from_p10(graded["rvr_p10_t"], cutoffs)
     graded["haircut_pct"] = ((1 - graded["rvr_p10_t"]) * 100).round(1)
 
     return graded

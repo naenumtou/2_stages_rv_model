@@ -900,3 +900,188 @@ def plot_rv_at_term(
         fig.savefig(save_path, dpi = 150, facecolor = SURFACE, bbox_inches = "tight")
 
     return fig
+
+# Backtest metric by level with 95% interval
+def plot_backtest_dots(
+    backtest: pd.DataFrame,
+    dimensions: list,
+    metric: str,
+    save_path: str | None = None
+) -> plt.Figure:
+
+    """
+    Draw bias or coverage for every level of several dimensions, with 95% intervals.
+
+    Description:
+        One panel per dimension on a shared x-axis. Each level is a dot with
+        its 95% interval; the overall value is a vertical line. For bias the
+        reference is zero and the flag threshold is shaded; for coverage the
+        target 0.80 and the minimum 0.70 are marked. Level sizes are in the
+        tick labels.
+
+    Args:
+        backtest (pd.DataFrame) : Output of run_backtest().
+        dimensions (list)       : Dimensions to draw, one panel each.
+        metric (str)            : "bias" or "coverage_80".
+        save_path (str | None)  : Optional PNG path; not saved when None.
+
+    Returns:
+        plt.Figure: The figure.
+    """
+
+    from src.backtest import BIAS_THRESHOLD, COVERAGE_MIN
+
+    low_col, high_col = ("bias_ci_low", "bias_ci_high") if metric == "bias" else ("coverage_ci_low", "coverage_ci_high")
+    overall = backtest.loc[backtest["dimension"] == "overall", metric].iloc[0]
+    heights = [max((backtest["dimension"] == d).sum(), 2) for d in dimensions]
+
+    fig, axes = plt.subplots(
+        len(dimensions), 1, figsize = (10, 0.38 * sum(heights) + 1.1 * len(dimensions)),
+        sharex = True, gridspec_kw = {"height_ratios": heights}, facecolor = SURFACE
+    )
+    axes = np.atleast_1d(axes)
+
+    for ax, dim in zip(axes, dimensions):
+        data = backtest[backtest["dimension"] == dim].sort_values(metric).reset_index(drop = True)
+        y = np.arange(len(data))
+
+        if metric == "bias":
+            ax.axvspan(-BIAS_THRESHOLD, BIAS_THRESHOLD, color = GRID, alpha = 0.6, linewidth = 0)
+            ax.axvline(0, color = AXIS, linewidth = 1)
+        else:
+            ax.axvline(0.80, color = AXIS, linewidth = 1)
+            ax.axvline(COVERAGE_MIN, color = AXIS, linewidth = 1)
+
+        ax.axvline(overall, color = CATEGORICAL[1], linewidth = 1.5)
+        ax.hlines(y, data[low_col], data[high_col], color = CATEGORICAL[0], linewidth = 2, alpha = 0.45)
+        ax.plot(data[metric], y, linestyle = "none", marker = "o", markersize = 7, color = CATEGORICAL[0], markeredgecolor = SURFACE)
+        ax.set_yticks(y, labels = [f"{lv} (n={n:,})" for lv, n in zip(data["level"], data["n"])])
+        _style_axis(ax, dim, "", "", grid_axis = "x")
+
+    handles = [
+        plt.Line2D([], [], color = CATEGORICAL[0], marker = "o", linestyle = "-", linewidth = 2, markersize = 7),
+        plt.Line2D([], [], color = CATEGORICAL[1], linewidth = 1.5)
+    ]
+    if metric == "bias":
+        handles.append(plt.Rectangle((0, 0), 1, 1, color = GRID))
+        labels = ["Level (95% interval)", "Overall", f"Within ±{BIAS_THRESHOLD}"]
+        xlabel, title = "Bias = actual - p50 (negative: model over-predicts)", "Backtest: bias by level"
+    else:
+        handles.append(plt.Line2D([], [], color = AXIS, linewidth = 1))
+        labels = ["Level (95% interval)", "Overall", f"Target 0.80 / minimum {COVERAGE_MIN}"]
+        xlabel, title = "Share of actual RVR inside p10-p90", "Backtest: interval coverage by level"
+
+    axes[-1].set_xlabel(xlabel, fontsize = 9, color = TEXT_MUTED)
+    fig.legend(handles, labels, loc = "upper right", frameon = False, fontsize = 9, ncol = 3)
+    fig.suptitle(title, x = 0.01, ha = "left", fontsize = 13, fontweight = "bold", color = TEXT)
+    fig.tight_layout(rect = (0, 0, 1, 0.96))
+
+    if save_path is not None:
+        fig.savefig(save_path, dpi = 150, facecolor = SURFACE, bbox_inches = "tight")
+
+    return fig
+
+# Backtest over time
+def plot_backtest_over_time(
+    backtest: pd.DataFrame,
+    time_dimension: str = "sold_month",
+    save_path: str | None = None
+) -> plt.Figure:
+
+    """
+    Draw monthly bias and coverage on the test period, with 95% intervals.
+
+    Description:
+        Two panels, one measure each (no dual axis). Left: bias with its 95%
+        interval, zero line and the bias threshold band. Right: coverage with
+        its 95% interval, target 0.80 and minimum line.
+
+    Args:
+        backtest (pd.DataFrame) : Output of run_backtest() including time_dimension.
+        time_dimension (str)    : Dimension holding the month (Default: "sold_month").
+        save_path (str | None)  : Optional PNG path; not saved when None.
+
+    Returns:
+        plt.Figure: The figure.
+    """
+
+    from src.backtest import BIAS_THRESHOLD, COVERAGE_MIN
+
+    data = backtest[backtest["dimension"] == time_dimension].sort_values("level")
+    x = np.arange(len(data))
+    fig, axes = plt.subplots(1, 2, figsize = (15, 4.8), facecolor = SURFACE)
+
+    ax = axes[0]
+    ax.axhspan(-BIAS_THRESHOLD, BIAS_THRESHOLD, color = GRID, alpha = 0.6, linewidth = 0)
+    ax.axhline(0, color = AXIS, linewidth = 1)
+    ax.fill_between(x, data["bias_ci_low"], data["bias_ci_high"], color = CATEGORICAL[0], alpha = 0.2, linewidth = 0)
+    ax.plot(x, data["bias"], color = CATEGORICAL[0], linewidth = 2, marker = "o", markersize = 6, markeredgecolor = SURFACE)
+    for xi, value in zip(x, data["bias"]):
+        ax.annotate(f"{value:+.3f}", xy = (xi, value), xytext = (0, -14), textcoords = "offset points", ha = "center", fontsize = 8, color = TEXT)
+    ax.set_xticks(x, labels = data["level"])
+    _style_axis(ax, "Bias by sold month (actual - p50)", "Sold month", "Bias (RVR)")
+
+    ax = axes[1]
+    ax.axhline(0.80, color = AXIS, linewidth = 1)
+    ax.axhline(COVERAGE_MIN, color = AXIS, linewidth = 1)
+    ax.fill_between(x, data["coverage_ci_low"], data["coverage_ci_high"], color = CATEGORICAL[0], alpha = 0.2, linewidth = 0)
+    ax.plot(x, data["coverage_80"], color = CATEGORICAL[0], linewidth = 2, marker = "o", markersize = 6, markeredgecolor = SURFACE)
+    for xi, value in zip(x, data["coverage_80"]):
+        ax.annotate(f"{value:.0%}", xy = (xi, value), xytext = (0, 8), textcoords = "offset points", ha = "center", fontsize = 8, color = TEXT)
+    ax.annotate("Target 0.80", xy = (x[-1], 0.80), xytext = (4, 2), textcoords = "offset points", fontsize = 8, color = TEXT_MUTED)
+    ax.annotate(f"Minimum {COVERAGE_MIN}", xy = (x[-1], COVERAGE_MIN), xytext = (4, 2), textcoords = "offset points", fontsize = 8, color = TEXT_MUTED)
+    ax.set_xticks(x, labels = data["level"])
+    ax.set_ylim(0, 1.02)
+    _style_axis(ax, "p10-p90 coverage by sold month", "Sold month", "Coverage")
+
+    fig.tight_layout()
+
+    if save_path is not None:
+        fig.savefig(save_path, dpi = 150, facecolor = SURFACE, bbox_inches = "tight")
+
+    return fig
+
+# Collateral under market scenarios
+def plot_collateral_scenarios(
+    collateral: pd.DataFrame,
+    save_path: str | None = None
+) -> plt.Figure:
+
+    """
+    Draw portfolio collateral (p50) and LTV by horizon for each market scenario.
+
+    Description:
+        Two panels, one measure each. Scenarios keep fixed colour slots in
+        the order they appear, identified by the legend. LTV is on the
+        origination financed amount (no amortisation), with LTV = 1 marked.
+
+    Args:
+        collateral (pd.DataFrame) : summarize_collateral() output stacked with a "scenario" column.
+        save_path (str | None)    : Optional PNG path; not saved when None.
+
+    Returns:
+        plt.Figure: The figure.
+    """
+
+    fig, axes = plt.subplots(1, 2, figsize = (15, 4.8), facecolor = SURFACE)
+    scenarios = list(dict.fromkeys(collateral["scenario"]))
+
+    for name, color in zip(scenarios, CATEGORICAL):
+        data = collateral[collateral["scenario"] == name]
+        axes[0].plot(data["year"], data["collateral_base"] / 1e9, color = color, linewidth = 2, marker = "o", markersize = 5, markeredgecolor = SURFACE, label = name)
+        axes[1].plot(data["year"], data["ltv_base"], color = color, linewidth = 2, marker = "o", markersize = 5, markeredgecolor = SURFACE, label = name)
+
+    axes[0].set_ylim(bottom = 0)
+    axes[0].legend(frameon = False, fontsize = 9, labelcolor = TEXT)
+    _style_axis(axes[0], "Portfolio collateral (p50) by market scenario", "Years since contract", "THB billion")
+
+    axes[1].axhline(1.0, color = AXIS, linewidth = 1)
+    axes[1].legend(frameon = False, fontsize = 9, labelcolor = TEXT)
+    _style_axis(axes[1], "LTV (p50) by market scenario", "Years since contract", "LTV on financed amount")
+
+    fig.tight_layout()
+
+    if save_path is not None:
+        fig.savefig(save_path, dpi = 150, facecolor = SURFACE, bbox_inches = "tight")
+
+    return fig
