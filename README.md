@@ -511,6 +511,7 @@ NC-006  car_model    Yaris Cross  warning  Category not seen in training
 - **Salvage and used vehicles:** both are over-valued even outside the shock months (bias −0.0932 and −0.0472). Data are limited and the error is one-sided, so these contracts deserve an additional haircut or separate treatment.
 - **Thin segments and models:** `standard_Diesel`, Camry and Van have fewer than 60 test contracts each, with coverage below 70.00%; results for them should be monitored as data accumulate rather than relied on.
 - **Mileage:** `km_per_month` is computed from mileage at sale. At pricing time it must be an assumption about future usage, and it is the third most important location feature.
+- **Colour:** `color` was only recorded for sales from April 2019 onwards; every earlier sale is `Unknown`. Part of its SHAP share (6.66% of location) may therefore reflect when the vehicle was sold rather than the colour itself.
 - **LTV:** without repayment schedules the LTV uses the financed amount at origination and is an upper bound.
 - **Market overlay:** the factors describe the 2020 shock and are stress views, not forecasts of the current market level.
 - **Time axis:** `age_months` is the contract holding period. For used vehicles at contract it differs from the vehicle's age, which enters Stage 2 through `model_age` and `used_type`.
