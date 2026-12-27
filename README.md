@@ -452,7 +452,7 @@ Outside the shock the model meets every threshold, and Stage 2 lowers MAE by a q
 
 </div>
 
-One factor brings the band back around the realised prices, which supports a single portfolio-wide overlay. Applied to the test portfolio, the scenarios lower collateral at 3 years from THB 2.90 bn to 2.52 bn (shock) and 2.42 bn (peak), and raise the p50 LTV from 1.64 to 1.88 and 1.97.
+The factor is calibrated and checked on the same months, so coverage after is in-sample: it shows that one proportional factor describes the fall, not how well the overlay would predict a new one. The market level also moved before 2020 (monthly actual / p50 from +9.10% in 2018-02 to -6.95% in 2019-12, on training sales), so the factors measure the distance from the 2017-2019 average rather than the effect of COVID-19 alone. Applied to the test portfolio, the scenarios lower collateral at 3 years from THB 2.90 bn to 2.52 bn (shock) and 2.42 bn (peak), and raise the p50 LTV from 1.64 to 1.88 and 1.97.
 
 <div align="center">
 
