@@ -89,8 +89,9 @@ def fit_hierarchical_weibull(
         Models RVR(t) = r0 * exp(-(t/lambda)^k) with:
         - r0 = initial retention at t = 0 (segment-level, logit scale, partial
           pooling). The data show RVR is about 0.65-0.7 for the youngest
-          contracts, not 1.0; forcing r0 = 1 pushes k down to about 0.3 and
-          lambda to 100-200+, which makes the two almost unidentifiable.
+          contracts, not 1.0; forcing r0 = 1 pushes k far below 1 (pickup_Diesel
+          fitted on its own: k = 0.27, lambda = 217), which makes the two
+          almost unidentifiable.
           Set estimate_r0 = False to recover r0 = 1 (RVR(t) = exp(-(t/lambda)^k)).
         - Brand-level hyperpriors for log(lambda) and log(k)
         - Segment-level parameters with partial pooling toward brand mean,

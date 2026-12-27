@@ -131,7 +131,7 @@ Excess kurtosis     : 0.5636
 ```
 
 #### 1.4 Exploratory Analysis
-**EDA:** median RVR falls almost linearly with age, from about 0.68 to 0.41 over 80 months, and the youngest contracts already sit near 0.66 rather than 1.0. Volume is concentrated in `pickup_Diesel` and `standard_Benzene`; CNG and some Benzene segments are thin.
+**EDA:** median RVR falls almost linearly with age, from about 0.67 to 0.34 over 80 months, and the youngest contracts already sit near 0.67 rather than 1.0. Volume is concentrated in `pickup_Diesel` and `standard_Benzene`; CNG and some Benzene segments are thin.
 
 <p align="center">
 <img width="1688" height="887" alt="Exploratory analysis of RVR" src="images/eda_overview.png" />
@@ -147,7 +147,7 @@ Excess kurtosis     : 0.5636
 
 where $t$ is `age_months`, $\lambda$ is the scale (how slowly value decays), $k$ is the shape (whether decay accelerates, $k > 1$, or slows, $k < 1$) and $r_0$ is the initial retention at $t = 0$.
 
-> Note: Without $r_0$ the curve is forced to start at RVR = 1. The data start near 0.66, so the fit pushes $k$ down to about 0.3 and $\lambda$ above 200 months to bend the curve down immediately; the two parameters become almost unidentifiable and the sampler slows sharply. With $r_0$, $k$ falls in a plausible 0.7634 to 2.6474 range.
+> Note: Without $r_0$ the curve is forced to start at RVR = 1. The data start near 0.67, so the fit pushes $k$ far below 1 to bend the curve down immediately. Fitted on its own without $r_0$, `pickup_Diesel` gives $k$ = 0.27 and $\lambda$ = 217 months; the two parameters become almost unidentifiable and the sampler slows sharply. With $r_0$, $k$ falls in a plausible 0.7634 to 2.6474 range.
 
 #### 2.2 Hierarchical Structure
 **Partial Pooling:** segments are nested in three brand tiers. Each segment parameter is drawn around its brand-tier mean, in non-centred form to avoid the funnel geometry that thin segments create:
